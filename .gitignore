@@ -1,0 +1,67 @@
+# 编译产物
+bark-pusher
+bark-pusher-*
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go 编译缓存
+*.test
+*.out
+go.work
+
+# 依赖目录
+vendor/
+
+# IDE 和编辑器文件
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 操作系统生成的文件
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# 日志文件
+*.log
+logs/
+
+# 数据库文件（通常不上传数据库文件）
+bark.db
+*.db
+
+# 环境配置文件
+.env
+.env.local
+.env.production
+
+# 临时文件
+tmp/
+temp/
+*.tmp
+
+# 备份文件
+*.backup
+*.bak
+
+# 覆盖率报告
+coverage.txt
+coverage.html
+*.cover
+
+# 二进制文件
+bin/
+dist/
+
+# 部署相关
+docker-compose.override.yml
+deployment.yml

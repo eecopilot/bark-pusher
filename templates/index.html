@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bark Pusher</title>
+    <!-- 引入 Pico.css -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+    <style>
+        /* 自定义样式 */
+        body {
+            padding: 1rem;
+        }
+        main.container {
+            padding: 0;
+        }
+        .page-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0;
+        }
+        .page-header h1 {
+            margin: 0;
+        }
+        .page-header button {
+            margin: 0;
+            width: 60%;
+        }
+        /* 减小表格行间距 */
+        table tbody tr {
+            margin-bottom: 0; /* 移除 Pico 默认的 article 间距 */
+        }
+        td, th {
+            padding: 0.75rem 0.5rem; /* 调整单元格内边距 */
+        }
+        .status-tag {
+            padding: 0.2rem 0.6rem;
+            border-radius: 1rem;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+        .status-pending {
+            background-color: #43a047; /* 绿色 */
+            color: white;
+        }
+        .status-pushed {
+            background-color: #757575; /* 灰色 */
+            color: white;
+        }
+        /* 弹窗样式 */
+        dialog {
+            width: 80%;
+            max-width: 600px;
+        }
+        #task-modal h2 {
+            margin: 0;
+        }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <header class="page-header">
+            <h1>Bark 推送任务</h1>
+            <button id="add-task-btn">创建新任务</button>
+        </header>
+
+        <figure>
+            <table role="grid">
+                <thead>
+                    <tr>
+                        <th scope="col">标题</th>
+                        <th scope="col">内容</th>
+                        <th scope="col">分组</th>
+                        <th scope="col">推送时间</th>
+                        <th scope="col">状态</th>
+                        <th scope="col">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="task-list">
+                    <!-- 任务列表将在这里动态生成 -->
+                </tbody>
+            </table>
+            <div id="loading-indicator">
+                <p aria-busy="true">加载中...</p>
+            </div>
+        </figure>
+    </main>
+
+   
+      <!-- 添加任务的弹窗 (HTML结构修改) -->
+      <dialog id="task-modal">
+        <article>
+            <header>
+                <a href="#close" aria-label="Close" class="close" data-target="task-modal"></a>
+                <h2>添加新任务</h2>
+            </header>
+            <form id="task-form">
+                <!-- 修改了这里的 Label 和 Placeholder -->
+                <label for="device_keys">
+                    Device Key(s)*
+                    <input type="text" id="device_keys" name="device_keys" placeholder="单个Key或多个Key用逗号分隔" required>
+                </label>
+                <label for="push_time">
+                    推送时间*
+                    <input type="datetime-local" id="push_time" name="push_time" required>
+                </label>
+                <div class="grid">
+                    <label for="title">
+                        标题 <small>(可选)</small>
+                        <input type="text" id="title" name="title" placeholder="可选">
+                    </label>
+                    <label for="subtitle">
+                        子标题 <small>(可选, 仅单设备推送时有效)</small>
+                        <input type="text" id="subtitle" name="subtitle" placeholder="可选">
+                    </label>
+                </div>
+                <label for="body">内容*</label>
+                <textarea id="body" name="body" required></textarea>
+                
+                <!-- 高级功能区域 -->
+                <details>
+                    <summary>高级功能 <small>(可选)</small></summary>
+                    <div class="grid">
+                        <label for="group">
+                            分组 <small>(便于管理)</small>
+                            <input type="text" id="group" name="group" placeholder="例如：工作、生活">
+                        </label>
+                        <label for="sound">
+                            铃声 <small>(自定义)</small>
+                            <input type="text" id="sound" name="sound" placeholder="例如：alarm.caf">
+                        </label>
+                    </div>
+                    <div class="grid">
+                        <label for="copy">
+                            复制内容 <small>(点击时复制)</small>
+                            <input type="text" id="copy" name="copy" placeholder="例如：验证码123456">
+                        </label>
+                        <label for="url">
+                            跳转链接 <small>(点击时打开)</small>
+                            <input type="url" id="url" name="url" placeholder="https://example.com">
+                        </label>
+                    </div>
+                    <label for="icon">
+                        图标URL <small>(自定义图标)</small>
+                        <input type="url" id="icon" name="icon" placeholder="https://example.com/icon.png">
+                    </label>
+                </details>
+                <footer>
+                    <button type="button" class="secondary" data-target="task-modal">取消</button>
+                    <button type="submit">确认添加</button>
+                </footer>
+            </form>
+        </article>
+    </dialog>
+
+    <script>
+      // --- JavaScript部分修改 ---
+        const taskModal = document.getElementById('task-modal');
+        const addTaskBtn = document.getElementById('add-task-btn');
+        const taskForm = document.getElementById('task-form');
+        const taskListBody = document.getElementById('task-list');
+        const loadingIndicator = document.getElementById('loading-indicator');
+        // 更新了 ID 选择器
+        const keyInput = document.getElementById('device_keys'); 
+
+        const openModal = (target) => {
+            // 更新了 localStorage 的 key
+            const savedKey = localStorage.getItem('barkPusherKeys');
+            if (savedKey) {
+                keyInput.value = savedKey;
+            }
+            document.getElementById(target).setAttribute('open', '');
+        };
+        const closeModal = (target) => {
+            document.getElementById(target).removeAttribute('open');
+        };
+
+        addTaskBtn.addEventListener('click', () => openModal('task-modal'));
+        document.querySelectorAll('[data-target="task-modal"]').forEach(el => {
+            el.addEventListener('click', (e) => {
+                e.preventDefault();
+                closeModal('task-modal');
+            });
+        });
+
+        const API_BASE_URL = '/api';
+
+        // 加载任务列表 (此函数不变)
+        async function fetchTasks() {
+            loadingIndicator.style.display = 'block';
+            taskListBody.innerHTML = '';
+            try {
+                const response = await fetch(`${API_BASE_URL}/tasks`);
+                if (!response.ok) throw new Error('加载任务失败');
+                const tasks = await response.json();
+                renderTasks(tasks || []);
+            } catch (error) {
+                console.error(error);
+                taskListBody.innerHTML = `<tr><td colspan="5" style="color: red; text-align: center;">${error.message}</td></tr>`;
+            } finally {
+                loadingIndicator.style.display = 'none';
+            }
+        }
+
+        // 渲染任务到表格
+        function renderTasks(tasks) {
+            if (tasks.length === 0) {
+                taskListBody.innerHTML = '<tr><td colspan="6" style="text-align: center;">暂无任务</td></tr>';
+                return;
+            }
+            taskListBody.innerHTML = tasks.map(task => {
+                // 处理状态显示
+                let statusContent = '';
+                if (task.is_pushed) {
+                    statusContent = '<span class="status-tag status-pushed">已推送</span>';
+                } else if (task.retry_count > 0) {
+                    statusContent = `<span class="status-tag" style="background-color: #ff9800; color: white;">重试中 (${task.retry_count}/3)</span>`;
+                } else {
+                    statusContent = '<span class="status-tag status-pending">待推送</span>';
+                }
+                
+                return `
+                <tr>
+                    <td>${task.title || '<em>无标题</em>'}</td>
+                    <td title="${task.body}">${task.body.length > 30 ? task.body.substring(0, 30) + '...' : task.body}</td>
+                    <td>${task.group || '<em>无分组</em>'}</td>
+                    <td>${new Date(task.push_time).toLocaleString()}</td>
+                    <td>${statusContent}</td>
+                    <td>
+                        <button class="secondary outline" onclick="deleteTask(${task.ID})">删除</button>
+                    </td>
+                </tr>
+            `;
+            }).join('');
+        }
+
+        // 添加任务
+        taskForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(taskForm);
+            // 收集所有表单数据
+            const data = {
+                device_keys: formData.get('device_keys'),
+                title: formData.get('title'),
+                subtitle: formData.get('subtitle'),
+                body: formData.get('body'),
+                push_time: new Date(formData.get('push_time')).toISOString(),
+                group: formData.get('group'),
+                copy: formData.get('copy'),
+                sound: formData.get('sound'),
+                icon: formData.get('icon'),
+                url: formData.get('url')
+            };
+
+            const submitButton = taskForm.querySelector('button[type="submit"]');
+            submitButton.setAttribute('aria-busy', 'true');
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/tasks`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.error || '创建任务失败');
+                }
+                
+                // 更新了 localStorage 的 key 和保存的值
+                localStorage.setItem('barkPusherKeys', data.device_keys);
+
+                taskForm.reset();
+                closeModal('task-modal');
+                fetchTasks(); // 重新加载
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                submitButton.removeAttribute('aria-busy');
+            }
+        });
+
+        // 删除任务 (此函数不变)
+        async function deleteTask(id) {
+            if (!confirm('确定要删除这个任务吗?')) return;
+            try {
+                const response = await fetch(`${API_BASE_URL}/tasks/${id}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error('删除任务失败');
+                fetchTasks();
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+        
+        // 页面加载时初始化 (此函数不变)
+        document.addEventListener('DOMContentLoaded', fetchTasks);
+    </script>
+</body>
+</html>
