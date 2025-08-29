@@ -5,6 +5,7 @@ import (
 	"bark-pusher/config"
 	"bark-pusher/db"
 	"bark-pusher/models"
+	"bark-pusher/utils"
 	"bytes" // 导入 bytes
 	"context"
 	"encoding/json" // 导入 json
@@ -266,7 +267,9 @@ func processTaskWithRetry(task models.Task) {
 	log.Printf("Processing task %d: title='%s', body='%s', push_time='%s'",
 		task.ID, task.Title, task.Body, task.PushTime.Format(time.RFC3339))
 
-	err := sendToBarkWithTimeout(task, 30*time.Second)
+	err := utils.SafeExecuteWithTimeout(func() error {
+		return sendToBark(task)
+	}, 30*time.Second)
 	if err == nil {
 		log.Printf("Task %d pushed successfully. Marking as pushed.", task.ID)
 		updateErr := updateTaskStatus(task.ID, true, "")
@@ -431,23 +434,16 @@ func sendViaGet(task models.Task) error {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 
-	// 添加重试机制
-	maxRetries := 3
+	// 使用utils的网络重试机制
 	var resp *http.Response
-	for attempt := 1; attempt <= maxRetries; attempt++ {
-		resp, err = client.Do(req)
-		if err == nil {
-			break
-		}
+	err = utils.RetryNetworkOperation(func() error {
+		var requestErr error
+		resp, requestErr = client.Do(req)
+		return requestErr
+	})
 
-		if attempt < maxRetries {
-			waitTime := time.Duration(attempt) * time.Second
-			log.Printf("GET request failed (attempt %d/%d), retrying in %v: %v", attempt, maxRetries, waitTime, err)
-			time.Sleep(waitTime)
-			continue
-		}
-
-		return fmt.Errorf("GET request failed after %d attempts: %w", maxRetries, err)
+	if err != nil {
+		return fmt.Errorf("GET request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -509,32 +505,26 @@ func sendViaPost(task models.Task) error {
 		},
 	}
 
-	// 添加重试机制
-	maxRetries := 3
+	// 创建请求
+	req, err := http.NewRequest("POST", fullURL, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return fmt.Errorf("failed to create POST request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+
+	// 使用utils的网络重试机制
 	var resp *http.Response
-	for attempt := 1; attempt <= maxRetries; attempt++ {
-		req, err := http.NewRequest("POST", fullURL, bytes.NewBuffer(jsonData))
-		if err != nil {
-			return fmt.Errorf("failed to create POST request: %w", err)
-		}
+	err = utils.RetryNetworkOperation(func() error {
+		var requestErr error
+		resp, requestErr = client.Do(req)
+		return requestErr
+	})
 
-		req.Header.Set("Content-Type", "application/json; charset=utf-8")
-		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
-		req.Header.Set("Accept", "application/json, text/plain, */*")
-
-		resp, err = client.Do(req)
-		if err == nil {
-			break
-		}
-
-		if attempt < maxRetries {
-			waitTime := time.Duration(attempt) * time.Second
-			log.Printf("POST request failed (attempt %d/%d), retrying in %v: %v", attempt, maxRetries, waitTime, err)
-			time.Sleep(waitTime)
-			continue
-		}
-
-		return fmt.Errorf("POST request failed after %d attempts: %w", maxRetries, err)
+	if err != nil {
+		return fmt.Errorf("POST request failed: %w", err)
 	}
 	defer resp.Body.Close()
 

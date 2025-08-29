@@ -3,30 +3,21 @@ package api
 import (
 	"bark-pusher/db"
 	"bark-pusher/models"
+	"bark-pusher/utils"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
-// ErrorResponse 统一错误响应结构
-type ErrorResponse struct {
-	Error   string `json:"error"`
-	Code    string `json:"code,omitempty"`
-	Details string `json:"details,omitempty"`
-}
-
-// SuccessResponse 统一成功响应结构
-type SuccessResponse struct {
-	Message string      `json:"message,omitempty"`
-	Data    interface{} `json:"data,omitempty"`
-}
+// 使用utils包中的响应结构体，这里可以删除重复定义
+// type ErrorResponse = utils.ErrorResponse
+// type SuccessResponse = utils.SuccessResponse
 
 // APIMetrics API指标
 type APIMetrics struct {
@@ -44,68 +35,43 @@ func GetAPIMetrics() APIMetrics {
 	return *apiMetrics
 }
 
-// respondWithError 统一错误响应
+// respondWithError 统一错误响应（包装utils函数并添加指标）
 func respondWithError(c *gin.Context, httpCode int, errorCode, message, details string) {
 	apiMetrics.FailedReqs++
-
 	log.Printf("API Error: %s - %s (details: %s)", errorCode, message, details)
-
-	c.JSON(httpCode, ErrorResponse{
-		Error:   message,
-		Code:    errorCode,
-		Details: details,
-	})
+	utils.RespondWithError(c, httpCode, errorCode, message, details)
 }
 
-// respondWithSuccess 统一成功响应
+// respondWithSuccess 统一成功响应（包装utils函数并添加指标）
 func respondWithSuccess(c *gin.Context, httpCode int, message string, data interface{}) {
 	apiMetrics.SuccessfulReqs++
-
-	if message == "" && data != nil {
-		c.JSON(httpCode, data)
-	} else {
-		c.JSON(httpCode, SuccessResponse{
-			Message: message,
-			Data:    data,
-		})
-	}
+	utils.RespondWithSuccess(c, httpCode, message, data)
 }
 
-// validateTaskID 验证任务ID
+// validateTaskID 验证任务ID（使用utils包的验证器）
 func validateTaskID(idStr string) (uint, error) {
-	if idStr == "" {
-		return 0, errors.New("task ID is required")
-	}
-
-	id, err := strconv.ParseUint(idStr, 10, 32)
-	if err != nil {
-		return 0, fmt.Errorf("invalid task ID format: %w", err)
-	}
-
-	if id == 0 {
-		return 0, errors.New("task ID must be greater than 0")
-	}
-
-	return uint(id), nil
+	return utils.ValidateID(idStr, "task_id")
 }
 
-// validateTask 验证任务数据
+// validateTask 验证任务数据（使用utils包的验证器）
 func validateTask(task *models.Task) error {
-	if task.DeviceKeys == "" {
-		return errors.New("device_keys is required")
-	}
+	validator := utils.NewValidator()
 
-	if task.Body == "" {
-		return errors.New("body is required")
-	}
+	validator.DeviceKeys(task.DeviceKeys, "device_keys")
+	validator.Required(task.Body, "body")
 
-	if task.PushTime.IsZero() {
-		return errors.New("push_time is required")
-	}
+	_, validator = validator.Time(task.PushTime.Format(time.RFC3339), "push_time")
 
 	// 检查推送时间是否过于久远
-	if task.PushTime.Before(time.Now().Add(-24 * time.Hour)) {
-		return errors.New("push_time cannot be more than 24 hours in the past")
+	if !task.PushTime.IsZero() {
+		if err := utils.ValidateFutureTime(task.PushTime, "push_time", 24*time.Hour); err != nil {
+			errors := validator.GetErrors()
+			errors.Add("push_time", err.Error())
+		}
+	}
+
+	if validator.HasErrors() {
+		return validator.GetError()
 	}
 
 	return nil
@@ -119,9 +85,9 @@ func GetTasks(c *gin.Context) {
 	defer cancel()
 
 	var tasks []models.Task
-	err := db.ExecuteWithRetry(func() error {
+	err := utils.RetryDatabaseOperation(func() error {
 		return db.DB.WithContext(ctx).Order("push_time desc").Find(&tasks).Error
-	}, 3)
+	})
 
 	if err != nil {
 		apiMetrics.DatabaseErrors++
@@ -157,9 +123,9 @@ func CreateTask(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
 
-	err := db.ExecuteWithRetry(func() error {
+	err := utils.RetryDatabaseOperation(func() error {
 		return db.DB.WithContext(ctx).Create(&task).Error
-	}, 3)
+	})
 
 	if err != nil {
 		apiMetrics.DatabaseErrors++
@@ -192,9 +158,9 @@ func UpdateTask(c *gin.Context) {
 
 	// 检查任务是否存在
 	var existingTask models.Task
-	err = db.ExecuteWithRetry(func() error {
+	err = utils.RetryDatabaseOperation(func() error {
 		return db.DB.WithContext(ctx).First(&existingTask, taskID).Error
-	}, 3)
+	})
 
 	if err != nil {
 		apiMetrics.DatabaseErrors++
@@ -242,9 +208,9 @@ func UpdateTask(c *gin.Context) {
 		}
 	}
 
-	err = db.ExecuteWithRetry(func() error {
+	err = utils.RetryDatabaseOperation(func() error {
 		return db.DB.WithContext(ctx).Model(&existingTask).Updates(updatedTask).Error
-	}, 3)
+	})
 
 	if err != nil {
 		apiMetrics.DatabaseErrors++
@@ -277,9 +243,9 @@ func DeleteTask(c *gin.Context) {
 
 	// 检查任务是否存在
 	var task models.Task
-	err = db.ExecuteWithRetry(func() error {
+	err = utils.RetryDatabaseOperation(func() error {
 		return db.DB.WithContext(ctx).First(&task, taskID).Error
-	}, 3)
+	})
 
 	if err != nil {
 		apiMetrics.DatabaseErrors++
@@ -294,9 +260,9 @@ func DeleteTask(c *gin.Context) {
 	}
 
 	// 软删除任务
-	err = db.ExecuteWithRetry(func() error {
+	err = utils.RetryDatabaseOperation(func() error {
 		return db.DB.WithContext(ctx).Delete(&task).Error
-	}, 3)
+	})
 
 	if err != nil {
 		apiMetrics.DatabaseErrors++
