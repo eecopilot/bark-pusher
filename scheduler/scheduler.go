@@ -42,14 +42,14 @@ var metrics = &SchedulerMetrics{}
 func GetMetrics() SchedulerMetrics {
 	metrics.mutex.RLock()
 	defer metrics.mutex.RUnlock()
-	
+
 	// 避免拷贝锁，只返回数据字段
 	return SchedulerMetrics{
 		TotalTasksProcessed: metrics.TotalTasksProcessed,
-		SuccessfulPushes:   metrics.SuccessfulPushes,
-		FailedPushes:       metrics.FailedPushes,
-		RetryAttempts:      metrics.RetryAttempts,
-		LastCheckTime:      metrics.LastCheckTime,
+		SuccessfulPushes:    metrics.SuccessfulPushes,
+		FailedPushes:        metrics.FailedPushes,
+		RetryAttempts:       metrics.RetryAttempts,
+		LastCheckTime:       metrics.LastCheckTime,
 		// 不拷贝mutex
 	}
 }
@@ -503,12 +503,12 @@ func sendViaPost(task models.Task) error {
 	client := &http.Client{
 		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
-			MaxIdleConns:        10,
-			IdleConnTimeout:     30 * time.Second,
-			DisableCompression:  false,
+			MaxIdleConns:       10,
+			IdleConnTimeout:    30 * time.Second,
+			DisableCompression: false,
 		},
 	}
-	
+
 	// 添加重试机制
 	maxRetries := 3
 	var resp *http.Response
@@ -517,7 +517,7 @@ func sendViaPost(task models.Task) error {
 		if err != nil {
 			return fmt.Errorf("failed to create POST request: %w", err)
 		}
-		
+
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
 		req.Header.Set("Accept", "application/json, text/plain, */*")
@@ -526,14 +526,14 @@ func sendViaPost(task models.Task) error {
 		if err == nil {
 			break
 		}
-		
+
 		if attempt < maxRetries {
 			waitTime := time.Duration(attempt) * time.Second
 			log.Printf("POST request failed (attempt %d/%d), retrying in %v: %v", attempt, maxRetries, waitTime, err)
 			time.Sleep(waitTime)
 			continue
 		}
-		
+
 		return fmt.Errorf("POST request failed after %d attempts: %w", maxRetries, err)
 	}
 	defer resp.Body.Close()
