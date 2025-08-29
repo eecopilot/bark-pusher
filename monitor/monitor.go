@@ -12,6 +12,7 @@ import (
 )
 
 // SystemMetrics 系统指标
+// SystemMetrics 系统指标（用于JSON传输，不包含锁）
 type SystemMetrics struct {
 	// 系统资源
 	CPUUsage       float64       `json:"cpu_usage"`
@@ -26,12 +27,29 @@ type SystemMetrics struct {
 
 	// 时间戳
 	Timestamp time.Time `json:"timestamp"`
+}
+
+// systemMetricsInternal 内部使用的系统指标（包含锁）
+type systemMetricsInternal struct {
+	// 系统资源
+	CPUUsage       float64
+	MemoryUsage    float64
+	GoroutineCount int
+	Uptime         time.Duration
+
+	// 应用指标
+	Scheduler scheduler.SchedulerMetrics
+	Database  db.DatabaseMetrics
+	API       api.APIMetrics
+
+	// 时间戳
+	Timestamp time.Time
 
 	mutex sync.RWMutex
 }
 
 var (
-	globalMetrics *SystemMetrics
+	globalMetrics *systemMetricsInternal
 	startTime     time.Time
 	once          sync.Once
 )
@@ -40,7 +58,7 @@ var (
 func Init() {
 	once.Do(func() {
 		startTime = time.Now()
-		globalMetrics = &SystemMetrics{
+		globalMetrics = &systemMetricsInternal{
 			Timestamp: time.Now(),
 		}
 
@@ -56,11 +74,8 @@ func collectMetricsPeriodically() {
 	ticker := time.NewTicker(30 * time.Second) // 每30秒收集一次
 	defer ticker.Stop()
 
-	for {
-		select {
-		case <-ticker.C:
-			updateMetrics()
-		}
+	for range ticker.C {
+		updateMetrics()
 	}
 }
 
@@ -124,7 +139,17 @@ func GetMetrics() SystemMetrics {
 	globalMetrics.mutex.RLock()
 	defer globalMetrics.mutex.RUnlock()
 
-	return *globalMetrics
+	// 获取调度器指标数据，避免拷贝锁
+	return SystemMetrics{
+		CPUUsage:       globalMetrics.CPUUsage,
+		MemoryUsage:    globalMetrics.MemoryUsage,
+		GoroutineCount: globalMetrics.GoroutineCount,
+		Uptime:         globalMetrics.Uptime,
+		Scheduler:      scheduler.GetMetrics(),
+		Database:       globalMetrics.Database,
+		API:            globalMetrics.API,
+		Timestamp:      globalMetrics.Timestamp,
+	}
 }
 
 // HealthCheck 健康检查
@@ -135,7 +160,7 @@ func HealthCheck() map[string]interface{} {
 		"status":    "healthy",
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
 		"checks":    map[string]string{},
-		"metrics":   metrics,
+		"metrics":   GetMetricsForJSON(),
 	}
 
 	checks := health["checks"].(map[string]string)
@@ -199,6 +224,23 @@ func HealthCheck() map[string]interface{} {
 	return health
 }
 
+// GetMetricsForJSON 获取用于JSON序列化的指标（避免拷贝锁）
+func GetMetricsForJSON() map[string]interface{} {
+	metrics := GetMetrics()
+	schedulerData := scheduler.GetMetricsData()
+
+	return map[string]interface{}{
+		"cpu_usage":       metrics.CPUUsage,
+		"memory_usage":    metrics.MemoryUsage,
+		"goroutine_count": metrics.GoroutineCount,
+		"uptime":          metrics.Uptime,
+		"scheduler":       schedulerData,
+		"database":        metrics.Database,
+		"api":             metrics.API,
+		"timestamp":       metrics.Timestamp,
+	}
+}
+
 // LogSystemInfo 记录系统信息（使用utils包的系统工具）
 func LogSystemInfo() {
 	sysInfo := utils.Sys.GetSystemInfo()
@@ -241,11 +283,8 @@ func StartPerformanceMonitor() {
 		ticker := time.NewTicker(5 * time.Minute) // 每5分钟检查一次
 		defer ticker.Stop()
 
-		for {
-			select {
-			case <-ticker.C:
-				checkPerformanceAlerts()
-			}
+		for range ticker.C {
+			checkPerformanceAlerts()
 		}
 	}()
 

@@ -302,15 +302,15 @@ func (e *LogEntry) log(level LogLevel, format string, args ...interface{}) {
 
 // 兼容标准库log的函数
 func Print(v ...interface{}) {
-	Info(fmt.Sprint(v...))
+	defaultLogger.log(INFO, "%s", fmt.Sprint(v...))
 }
 
 func Printf(format string, v ...interface{}) {
-	Info(format, v...)
+	defaultLogger.log(INFO, format, v...)
 }
 
 func Println(v ...interface{}) {
-	Info(fmt.Sprintln(v...))
+	defaultLogger.log(INFO, "%s", fmt.Sprintln(v...))
 }
 
 // SetupFileLogging 设置文件日志

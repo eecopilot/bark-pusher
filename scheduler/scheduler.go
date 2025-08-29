@@ -39,6 +39,15 @@ type SchedulerMetrics struct {
 
 var metrics = &SchedulerMetrics{}
 
+// SchedulerMetricsData 用于传输的调度器指标数据（不包含锁）
+type SchedulerMetricsData struct {
+	TotalTasksProcessed int64     `json:"total_tasks_processed"`
+	SuccessfulPushes    int64     `json:"successful_pushes"`
+	FailedPushes        int64     `json:"failed_pushes"`
+	RetryAttempts       int64     `json:"retry_attempts"`
+	LastCheckTime       time.Time `json:"last_check_time"`
+}
+
 // GetMetrics 获取调度器指标
 func GetMetrics() SchedulerMetrics {
 	metrics.mutex.RLock()
@@ -52,6 +61,20 @@ func GetMetrics() SchedulerMetrics {
 		RetryAttempts:       metrics.RetryAttempts,
 		LastCheckTime:       metrics.LastCheckTime,
 		// 不拷贝mutex
+	}
+}
+
+// GetMetricsData 获取用于传输的调度器指标数据（不包含锁）
+func GetMetricsData() SchedulerMetricsData {
+	metrics.mutex.RLock()
+	defer metrics.mutex.RUnlock()
+
+	return SchedulerMetricsData{
+		TotalTasksProcessed: metrics.TotalTasksProcessed,
+		SuccessfulPushes:    metrics.SuccessfulPushes,
+		FailedPushes:        metrics.FailedPushes,
+		RetryAttempts:       metrics.RetryAttempts,
+		LastCheckTime:       metrics.LastCheckTime,
 	}
 }
 
@@ -334,24 +357,6 @@ type BarkPushRequest struct {
 	Sound      string   `json:"sound,omitempty"` // 铃声
 	Icon       string   `json:"icon,omitempty"`  // 图标
 	URL        string   `json:"url,omitempty"`   // 跳转URL
-}
-
-// sendToBarkWithTimeout 带超时的发送任务到 Bark API
-func sendToBarkWithTimeout(task models.Task, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() {
-		done <- sendToBark(task)
-	}()
-
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return fmt.Errorf("bark push timeout after %v", timeout)
-	}
 }
 
 // sendToBark 发送任务到 Bark API (全新版本)

@@ -94,7 +94,7 @@ func main() {
 
 	// 设置指标端点
 	r.GET("/metrics", func(c *gin.Context) {
-		metrics := monitor.GetMetrics()
+		metrics := monitor.GetMetricsForJSON()
 		c.JSON(http.StatusOK, metrics)
 	})
 

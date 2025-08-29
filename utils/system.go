@@ -148,11 +148,6 @@ func bToKb(b uint64) uint64 {
 	return b / 1024
 }
 
-// bToMb 字节转MB
-func bToMb(b uint64) uint64 {
-	return b / 1024 / 1024
-}
-
 // GetCaller 获取调用者信息
 func (s *SystemUtils) GetCaller(skip int) (file string, line int, funcName string) {
 	pc, file, line, ok := runtime.Caller(skip + 1)
